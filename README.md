@@ -196,7 +196,7 @@ iOS の runner は、XCUITest の中から OS の許可を与えることも外�
 
 - 起動の時に許可のダイアログを出すアプリのテストは、そのファイルの `launch.permissions` にその許可を書く。
 
-step の間に OS のダイアログが割り込んで処理されると、その step が失敗した時の文に、ダイアログの題名が足される（2.7.0〜。`runJsonUITest` か、`JsonUITestRunner(app:config:testCase: self)` で XCTestCase を渡した時）。runner は題名を控えるだけで、閉じる・押す・やり直すはしない。ハーネスの `addUIInterruptionMonitor` と XCTest の既定の処理はそのまま動き、合否も変わらない。
+step の間に OS のダイアログが処理されると、その step が失敗した時の文に「— during this step an OS alert was handled: '<題名>'.」が足される（2.7.0〜。事実だけで、それが失敗の原因だとは言わない。`runJsonUITest` か、`JsonUITestRunner(app:config:testCase: self)` で XCTestCase を渡した時）。runner は題名を控えるだけで、閉じる・押す・やり直すはしない。ハーネスの `addUIInterruptionMonitor` と XCTest の既定の処理はそのまま動き、合否も変わらない。
 
 ### 進捗レコード（`jui viz` が読む）
 

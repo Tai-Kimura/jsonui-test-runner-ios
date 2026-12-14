@@ -13,8 +13,16 @@ final class InterruptionNoteTests: XCTestCase {
 
     func testTheAlertsTitleIsAppendedToTheFailure() {
         let reason = InterruptionNote.reason("Screen did not change", titles: ["Allow notifications?"])
-        XCTAssertTrue(reason.hasPrefix("Screen did not change — an OS alert interrupted this step and was handled: 'Allow notifications?'."), reason)
-        XCTAssertTrue(reason.contains("launch.permissions") && reason.contains("JSONUI_TEST_PERMISSIONS"), reason)
+        XCTAssertEqual(reason, "Screen did not change — during this step an OS alert was handled: 'Allow notifications?'.")
+    }
+
+    /// The note states a fact; it never says the alert caused the failure.
+    func testTheNoteNamesNoCause() {
+        let note = InterruptionNote.reason("", titles: ["A", "B"])
+        XCTAssertEqual(note, " — during this step an OS alert was handled: 'A', 'B'.")
+        for causal in ["because", "caused", "due to", "cause", "interrupted"] {
+            XCTAssertFalse(note.lowercased().contains(causal), "the note must not say '\(causal)'")
+        }
     }
 
     func testOnlyTheAlertsOfThisStepAreNamedEachOnce() {

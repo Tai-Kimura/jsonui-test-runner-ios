@@ -14,6 +14,9 @@ import Foundation
 /// Nothing is dismissed, pressed or retried, and no step's verdict changes:
 /// only the sentence of a step that failed anyway gains the titles.
 ///
+/// The sentence states only that the alert was handled during the step; it
+/// does not say the alert made the step fail.
+///
 /// Pure, so the window and the wording are tested without a simulator.
 public enum InterruptionNote {
     /// The titles recorded since `start` (the log's count when the step
@@ -37,10 +40,11 @@ public enum InterruptionNote {
     /// were none.
     static func reason(_ base: String, titles: [String]) -> String {
         guard !titles.isEmpty else { return base }
+        // A fact, never a cause: the alert was handled during the step. It
+        // may or may not be why the step failed (one app's 18 reds stayed red
+        // with the alerts gone; the cause was elsewhere).
         let names = titles.map { "'\($0)'" }.joined(separator: ", ")
-        return base + " — an OS alert interrupted this step and was handled: \(names)."
-            + " If it is a permission request, declare it in launch.permissions; on iOS the app must read"
-            + " JSONUI_TEST_PERMISSIONS for that to have any effect (jsonui-test-runner-ios README)."
+        return base + " — during this step an OS alert was handled: \(names)."
     }
 }
 
