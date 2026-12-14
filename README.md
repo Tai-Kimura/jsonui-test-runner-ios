@@ -147,6 +147,13 @@ config.screenReadyTimeout = 20.0   // 受領を待つ時間（既定 15 秒）
 既定の `false` は前の約束のまま: ハーネスが先に `app.launch()` を呼び、ファイルに `launch`・`mocks`・`initialState` があると runner がもう一度起動する（mocks を起動の前に当て、payload を起動に載せるため。runner は自分が起こしていない起動を使い回せない）。そのファイルは 1 メソッドに 2 回起動する。
 `runnerLaunchesApp = true` のまま `app.launch()` も呼ぶと、どのファイルも 2 回起動する。
 
+今のホストを書き換える手順（2 か所）:
+
+1. テストのメソッド（または `setUpWithError`）から `app.launch()` を消す。`app.launchEnvironment[...] = ...`（`UITEST_*` など）と `XCUIDevice.shared.orientation` の設定はそのまま残す。
+2. runner に渡す config に `config.runnerLaunchesApp = true` を足す（`JsonUITestRunner(app:config:)` でも `runJsonUITest(…, config:)` でも同じ）。
+
+`run` を呼ぶ前に、ホストが自分でアプリの画面を触る（要素を探す・タップする）なら、そのホストは false のまま（先に `app.launch()`）にする。
+
 ### 起動の環境変数（runner が持つキー）
 
 runner は `JSONUI_TEST_CLEAR_STATE` / `JSONUI_TEST_ARGS` / `JSONUI_TEST_PERMISSIONS` / `JSONUI_TEST_INITIAL_STATE` の 4 つを持つ。
