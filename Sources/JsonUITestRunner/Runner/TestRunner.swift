@@ -45,6 +45,18 @@ public struct TestRunnerConfig {
     /// CLI install). Defaults to the bundle the test JSON was loaded from in
     /// runJsonUITest(resourceName:bundle:), else the driver's own bundle.
     public var mediaBundle: Bundle? = nil
+    /// The runner makes the app's one launch for each file; the host does
+    /// not call `app.launch()` (it sets its own `launchEnvironment` keys and
+    /// calls `run`). Before the first case of a screen test under `shared`,
+    /// and before a flow, the runner launches: with the file's launch, mocks
+    /// and initialState when it has them, else plainly. Under
+    /// `caseIsolation: reopen` each case launches, as before.
+    ///
+    /// False (the default) keeps the old contract: the host launches first,
+    /// and the runner launches again only when the file has a launch, mocks
+    /// or initialState — two launches for those files, since the runner
+    /// cannot reuse a launch it did not make (see `FirstLaunch`).
+    public var runnerLaunchesApp: Bool = false
 
     public init() {}
 }
@@ -395,12 +407,21 @@ public class JsonUITestRunner {
         let screenId = ScreenIdentity.screenId(layoutPath: screenTest.source.layout)
         assertionExecutor.setStateScreen(screenId)
         var launchError: Error?
-        if (screenTest.caseIsolation ?? .shared) == .shared, let entry = plan.launches.first {
-            do {
-                try launch(entry, config: screenTest.launch, screenId: screenId)
-            } catch {
-                launchError = error
+        switch FirstLaunch.decide(reopen: (screenTest.caseIsolation ?? .shared) == .reopen,
+                                  planLaunches: plan.launches.first?.before == .file,
+                                  runnerLaunchesApp: config.runnerLaunchesApp) {
+        case .plan:
+            if let entry = plan.launches.first {
+                do {
+                    try launch(entry, config: screenTest.launch, screenId: screenId)
+                } catch {
+                    launchError = error
+                }
             }
+        case .plain:
+            relaunch(nil, screens: nil)
+        case .none:
+            break
         }
 
         // Orientation for this run, applied ONCE and BEFORE setup.
@@ -729,10 +750,17 @@ public class JsonUITestRunner {
             try? testLoader?.resolveFileReference(file)
         }
         var pending: [String: String] = [:]
-        if let entry = plan.launches.first {
-            if let launchId = relaunch(flowTest.launch, screens: entry.screens) {
+        switch FirstLaunch.decide(reopen: false, planLaunches: plan.launches.first?.before == .file,
+                                  runnerLaunchesApp: config.runnerLaunchesApp) {
+        case .plan:
+            if let entry = plan.launches.first,
+               let launchId = relaunch(flowTest.launch, screens: entry.screens) {
                 for screenId in (entry.screens ?? [:]).keys { pending[screenId] = launchId }
             }
+        case .plain:
+            relaunch(nil, screens: nil)
+        case .none:
+            break
         }
         // A flow file starts from "unknown": nothing from the previous one.
         flowScreens.startFlow(pendingReceipts: pending)

@@ -64,18 +64,19 @@ enum ElementScope {
         }
     }
 
-    /// Wait for the target. Without `within`: the target's own
-    /// `waitForExistence(timeout:)`, as the executors did. With it: the
-    /// container first, then the target inside it, both inside one deadline
-    /// (the target gets at least one look).
+    /// Wait for the target. Without `within`: the target, looked at once
+    /// and then waited for (`FirstLook`). With it: the container first, then
+    /// the target inside it, both inside one deadline (the target gets at
+    /// least one look). Each wait looks before it waits: XCUITest's own wait
+    /// answers only after about a second, even for an element already there.
     static func wait(id: String, within: String?, timeout: TimeInterval, in app: XCUIApplication) -> Look {
         guard let within else {
             let element = element(id: id, within: nil, in: app)
-            return element.waitForExistence(timeout: timeout) ? .found(element) : .targetMissing
+            return FirstLook.exists(element, timeout: timeout) ? .found(element) : .targetMissing
         }
         let deadline = Date().addingTimeInterval(timeout)
         let box = container(within, in: app)
-        guard box.waitForExistence(timeout: timeout) else { return .containerMissing }
+        guard FirstLook.exists(box, timeout: timeout) else { return .containerMissing }
         let element = box.descendants(matching: .any).matching(identifier: id).firstMatch
         let remaining = max(deadline.timeIntervalSinceNow, 0)
         if element.exists || (remaining > 0 && element.waitForExistence(timeout: remaining)) {

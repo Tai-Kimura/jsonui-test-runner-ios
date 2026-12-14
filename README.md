@@ -40,15 +40,19 @@ class LoginUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launch()
+        // ハーネスのキーは入れてよい。app.launch() は呼ばない（runner が起動する）。
+        app.launchEnvironment["UITEST_API_BASE_URL"] = "http://127.0.0.1:8790"
     }
 
     func testLoginScreen() throws {
+        var config = TestRunnerConfig()
+        config.runnerLaunchesApp = true
         // テストJSONをバンドルから読み込み
         let result = try runJsonUITest(
             resourceName: "login.test",
             bundle: Bundle(for: type(of: self)),
-            app: app
+            app: app,
+            config: config
         )
 
         // 結果を確認
@@ -131,6 +135,17 @@ runner は `screenReadyTimeout`（既定 15 秒）のあいだ受領を待つ。
 var config = TestRunnerConfig()
 config.screenReadyTimeout = 20.0   // 受領を待つ時間（既定 15 秒）
 ```
+
+### アプリの起動は runner に任せる（`runnerLaunchesApp`、2.7.0〜）
+
+`config.runnerLaunchesApp = true` にして、ハーネスは `app.launch()` を呼ばない。runner が 1 メソッドに 1 回だけ起動する。
+
+- screen test（`caseIsolation: "shared"`）と flow: 最初の case の前に 1 回。ファイルに `launch`・`mocks`・`initialState` があればそれを載せて（mocks は起動の前に当てる）、無ければそのまま起動する。
+- `caseIsolation: "reopen"`: 今までどおり case ごとに起動する（ファイルの前には起動しない）。
+- ハーネスが `app.launchEnvironment` に入れたキー（`UITEST_*` など）はそのまま起動に載る。向きは起動の後、setup の前に当てる（今までと同じ）。
+
+既定の `false` は前の約束のまま: ハーネスが先に `app.launch()` を呼び、ファイルに `launch`・`mocks`・`initialState` があると runner がもう一度起動する（mocks を起動の前に当て、payload を起動に載せるため。runner は自分が起こしていない起動を使い回せない）。そのファイルは 1 メソッドに 2 回起動する。
+`runnerLaunchesApp = true` のまま `app.launch()` も呼ぶと、どのファイルも 2 回起動する。
 
 ### 起動の環境変数（runner が持つキー）
 
@@ -287,7 +302,8 @@ config.mockToken = ProcessInfo.processInfo.environment["JSONUI_MOCK_TOKEN"]
 ```
 
 - screen テストの root `mocks`（例: `{"listStocks": "empty"}`）は、ケース実行前に
-  シナリオを設定してアプリを再起動してから適用されます（シナリオはファイル単位。
+  シナリオを設定してからアプリを起動して適用されます（ハーネスが先に起動していたとき
+  ＝`runnerLaunchesApp` が false のときは起動し直す。シナリオはファイル単位。
   正常/空/エラーは別ファイルに分割）。
 - flow テストでは `setMocks` ステップで遷移途中にシナリオを切り替えます（次の遷移で再 fetch）。
 - 各実行の終了時にシナリオは `default` にリセットされます。

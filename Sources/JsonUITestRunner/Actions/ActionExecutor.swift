@@ -1533,7 +1533,7 @@ public class XCUITestActionExecutor: ActionExecutor {
 
         // Step 4: Tap Done button to confirm selection
         let doneButton = app.descendants(matching: .any).matching(identifier: "sjui_x7q_done").firstMatch
-        if doneButton.waitForExistence(timeout: 2.0) {
+        if FirstLook.exists(doneButton, timeout: 2.0) {
             doneButton.tap()
         }
     }
@@ -1826,7 +1826,7 @@ public class XCUITestActionExecutor: ActionExecutor {
         // For UIKit mode, use standard TabBar buttons directly
         if platform == "ios-uikit" {
             let tabBar = app.tabBars.firstMatch
-            if tabBar.waitForExistence(timeout: timeout) {
+            if FirstLook.exists(tabBar, timeout: timeout) {
                 let buttons = tabBar.buttons
                 if index < buttons.count {
                     buttons.element(boundBy: index).tap()
@@ -1853,7 +1853,7 @@ public class XCUITestActionExecutor: ActionExecutor {
 
         // Fallback: Use standard TabBar buttons by index (works for both SwiftUI TabView and UIKit)
         let tabBar = app.tabBars.firstMatch
-        if tabBar.waitForExistence(timeout: timeout) {
+        if FirstLook.exists(tabBar, timeout: timeout) {
             let buttons = tabBar.buttons
             if index < buttons.count {
                 buttons.element(boundBy: index).tap()
