@@ -28,8 +28,9 @@ public enum JsonUITest {
     public static func createRunner(
         app: XCUIApplication,
         config: TestRunnerConfig = TestRunnerConfig(),
-        stateProvider: ViewModelStateProvider? = nil
+        stateProvider: ViewModelStateProvider? = nil,
+        testCase: XCTestCase? = nil
     ) -> JsonUITestRunner {
-        return JsonUITestRunner(app: app, config: config, stateProvider: stateProvider)
+        return JsonUITestRunner(app: app, config: config, stateProvider: stateProvider, testCase: testCase)
     }
 }

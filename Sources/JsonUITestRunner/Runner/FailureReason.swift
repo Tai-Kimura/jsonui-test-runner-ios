@@ -53,7 +53,8 @@ public enum FailureClassifier {
     /// Returns nil when there is no error to classify — absent must read as
     /// "unknown", never as "no reason".
     public static func classify(_ error: Error?) -> FailureReason? {
-        guard let error else { return nil }
+        // An interruption note changes the sentence, never the kind.
+        guard let error = error.map(InterruptedStepError.unwrap) else { return nil }
 
         if let actionError = error as? ActionError {
             switch actionError {

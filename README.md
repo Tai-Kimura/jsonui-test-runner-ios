@@ -147,10 +147,11 @@ config.screenReadyTimeout = 20.0   // 受領を待つ時間（既定 15 秒）
 既定の `false` は前の約束のまま: ハーネスが先に `app.launch()` を呼び、ファイルに `launch`・`mocks`・`initialState` があると runner がもう一度起動する（mocks を起動の前に当て、payload を起動に載せるため。runner は自分が起こしていない起動を使い回せない）。そのファイルは 1 メソッドに 2 回起動する。
 `runnerLaunchesApp = true` のまま `app.launch()` も呼ぶと、どのファイルも 2 回起動する。
 
-今のホストを書き換える手順（2 か所）:
+今のホストを書き換える手順:
 
 1. テストのメソッド（または `setUpWithError`）から `app.launch()` を消す。`app.launchEnvironment[...] = ...`（`UITEST_*` など）と `XCUIDevice.shared.orientation` の設定はそのまま残す。
 2. runner に渡す config に `config.runnerLaunchesApp = true` を足す（`JsonUITestRunner(app:config:)` でも `runJsonUITest(…, config:)` でも同じ）。
+3. runner を直接作るなら `testCase: self` も渡す（`JsonUITestRunner(app: app, config: config, testCase: self)`）。step に割り込んだ OS のダイアログの題名が、失敗の文に出るようになる。`runJsonUITest` は自分で渡すので要らない。
 
 `run` を呼ぶ前に、ホストが自分でアプリの画面を触る（要素を探す・タップする）なら、そのホストは false のまま（先に `app.launch()`）にする。
 
@@ -159,6 +160,43 @@ config.screenReadyTimeout = 20.0   // 受領を待つ時間（既定 15 秒）
 runner は `JSONUI_TEST_CLEAR_STATE` / `JSONUI_TEST_ARGS` / `JSONUI_TEST_PERMISSIONS` / `JSONUI_TEST_INITIAL_STATE` の 4 つを持つ。
 起動のたびに 4 つとも消してから、その起動の分を設定し直す。前のファイルの `launch` は次のファイルの起動に残らない。
 ハーネスが自分で `app.launchEnvironment` に入れたほかのキーには触らない。
+
+### `launch.permissions` は iOS ではアプリが読まないと何も起きない
+
+iOS の runner は、XCUITest の中から OS の許可を与えることも外すこともできない。`launch.permissions` は `JSONUI_TEST_PERMISSIONS` に入れて渡すだけ。Android（許可を与える・拒否を確かめる）や web（許可を与える・消す）と違い、**アプリがこの値を読まなければ何も変わらない**。読まないアプリでは、OS の許可のダイアログ（通知・トラッキングなど）がいつでも出て、step のタップを横取りする。
+
+- 値の形: 許可の名前から `allow` / `deny` / `unset` への JSON（キーは並べ替え済み）。名前は `camera`・`microphone`・`location`・`notifications`・`photos`・`contacts`・`calendar`・`bluetooth`。
+
+  ```
+  JSONUI_TEST_PERMISSIONS={"notifications":"deny"}
+  ```
+
+- アプリの側は、起動の時にこの値を読み、値のある許可は OS に頼まない（`allow` は許された時の、`deny` は断られた時のふるまいをする）。中立の例:
+
+  ```swift
+  enum TestPermissions {
+      static let values: [String: String] = {
+          guard let raw = ProcessInfo.processInfo.environment["JSONUI_TEST_PERMISSIONS"],
+                let data = raw.data(using: .utf8),
+                let map = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }
+          return map
+      }()
+  }
+
+  func requestNotificationsIfNeeded(completion: @escaping (Bool) -> Void) {
+      if let declared = TestPermissions.values["notifications"], declared != "unset" {
+          completion(declared == "allow")   // テストの中: OS のダイアログを出さない
+          return
+      }
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
+          completion(granted)
+      }
+  }
+  ```
+
+- 起動の時に許可のダイアログを出すアプリのテストは、そのファイルの `launch.permissions` にその許可を書く。
+
+step の間に OS のダイアログが割り込んで処理されると、その step が失敗した時の文に、ダイアログの題名が足される（2.7.0〜。`runJsonUITest` か、`JsonUITestRunner(app:config:testCase: self)` で XCTestCase を渡した時）。runner は題名を控えるだけで、閉じる・押す・やり直すはしない。ハーネスの `addUIInterruptionMonitor` と XCTest の既定の処理はそのまま動き、合否も変わらない。
 
 ### 進捗レコード（`jui viz` が読む）
 

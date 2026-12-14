@@ -232,14 +232,26 @@ public class JsonUITestRunner {
     /// when a TestLoader read it, else "inline" (built in code or from inline
     /// JSON — the same word TestLoaderError uses for that path).
     private var progressFile = "inline"
+    /// The test case whose UI interruption monitors the runner adds to (only
+    /// XCTestCase can add one). Nil: OS alerts are not recorded.
+    private weak var testCase: XCTestCase?
+    /// Titles of the OS alerts seen being handled during this run, in order
+    /// (InterruptionNote). Recorded only.
+    private var interruptions: [String] = []
 
+    /// `testCase`: the running XCTestCase (pass `self`). With it, an OS alert
+    /// that interrupts a step is named in that step's failure (the runner only
+    /// records it; the host's monitors and XCTest's default handling run as
+    /// before). `runJsonUITest` passes it.
     public init(
         app: XCUIApplication,
         config: TestRunnerConfig = TestRunnerConfig(),
-        stateProvider: ViewModelStateProvider? = nil
+        stateProvider: ViewModelStateProvider? = nil,
+        testCase: XCTestCase? = nil
     ) {
         self.app = app
         self.config = config
+        self.testCase = testCase
         let executor = XCUITestActionExecutor(platform: config.platform, variables: variables)
         executor.mediaBundle = config.mediaBundle
         self.actionExecutor = executor
@@ -283,6 +295,24 @@ public class JsonUITestRunner {
             throw MockClientError.notConfigured(feature: feature)
         }
         return client
+    }
+
+    // MARK: - OS alerts (recorded only)
+
+    /// Add the recording monitor for one run; returns its token for removal.
+    /// Added last, so it is asked first, and it returns false: the host's
+    /// monitors and XCTest's default handling still deal with the alert.
+    private func startRecordingInterruptions() -> NSObjectProtocol? {
+        interruptions = []
+        guard let testCase else { return nil }
+        return testCase.addUIInterruptionMonitor(withDescription: "JsonUI: record OS alert (no action)") { [weak self] alert in
+            guard let self else { return false }
+            return InterruptionNote.record(label: alert.label, identifier: alert.identifier, into: &self.interruptions)
+        }
+    }
+
+    private func stopRecordingInterruptions(_ token: NSObjectProtocol?) {
+        if let token { testCase?.removeUIInterruptionMonitor(token) }
     }
 
     // MARK: - Launch Configuration
@@ -350,6 +380,8 @@ public class JsonUITestRunner {
 
     /// Run a screen test
     public func run(screenTest: ScreenTest) -> TestRunResult {
+        let interruptionMonitor = startRecordingInterruptions()
+        defer { stopRecordingInterruptions(interruptionMonitor) }
         let startTime = Date()
         // One file per run: the one this call was given (a flow's referenced
         // files are read too, but emit nothing of their own).
@@ -508,7 +540,7 @@ public class JsonUITestRunner {
                             name: testCase.name,
                             passed: false,
                             duration: 0,
-                            error: setupError is TestRunnerError
+                            error: InterruptedStepError.unwrap(setupError) is TestRunnerError
                                 ? setupError
                                 : TestRunnerError.setupFailed(reason: setupError.localizedDescription)
                         )
@@ -614,7 +646,7 @@ public class JsonUITestRunner {
                         name: testCase.name,
                         passed: false,
                         duration: 0,
-                        error: error is MockClientError
+                        error: InterruptedStepError.unwrap(error) is MockClientError
                             ? error
                             : TestRunnerError.setupFailed(reason: error.localizedDescription)
                     )
@@ -704,6 +736,8 @@ public class JsonUITestRunner {
 
     /// Run a flow test
     public func run(flowTest: FlowTest) -> TestRunResult {
+        let interruptionMonitor = startRecordingInterruptions()
+        defer { stopRecordingInterruptions(interruptionMonitor) }
         let startTime = Date()
         progressFile = flowTest.sourceFile ?? "inline"
         progress.runStarted(files: 1)
@@ -920,6 +954,7 @@ public class JsonUITestRunner {
             }
         }
 
+        let interruptionsBefore = interruptions.count
         do {
             try executeStep(step, warnings: &warnings)
         } catch {
@@ -928,7 +963,10 @@ public class JsonUITestRunner {
                 warnings.append("optional step failed (\(label)): \(error.localizedDescription)")
                 return
             }
-            throw error
+            // Name the OS alerts handled during this step (recorded only; the
+            // verdict is the step's own). A nested step already named them.
+            throw InterruptedStepError.noting(
+                error, titles: InterruptionNote.titles(interruptions, since: interruptionsBefore))
         }
     }
 
@@ -1304,12 +1342,12 @@ extension XCTestCase {
         switch type {
         case "screen":
             let screenTest = try decoder.decode(ScreenTest.self, from: json)
-            let runner = JsonUITestRunner(app: app, config: config)
+            let runner = JsonUITestRunner(app: app, config: config, testCase: self)
             return runner.run(screenTest: screenTest)
 
         case "flow":
             let flowTest = try decoder.decode(FlowTest.self, from: json)
-            let runner = JsonUITestRunner(app: app, config: config)
+            let runner = JsonUITestRunner(app: app, config: config, testCase: self)
             return runner.run(flowTest: flowTest)
 
         default:
@@ -1328,7 +1366,7 @@ extension XCTestCase {
         if config.mediaBundle == nil {
             config.mediaBundle = bundle
         }
-        let runner = JsonUITestRunner(app: app, config: config)
+        let runner = JsonUITestRunner(app: app, config: config, testCase: self)
 
         switch loadedTest {
         case .screen(let screenTest):
